@@ -6,3 +6,4 @@ __pycache__/
 .streamlit/secrets.toml
 data/skinmatch_v5.db
 data/uploads/
+data/*.db*

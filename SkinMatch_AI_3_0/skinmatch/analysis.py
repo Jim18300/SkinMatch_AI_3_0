@@ -1,70 +1,102 @@
+from pathlib import Path
 from io import BytesIO
-import cv2
+import cv2 as cv
 import numpy as np
-from PIL import Image
+from PIL import Image, ImageOps
+
+ZONES = [
+    "额头 · Forehead",
+    "画面左颊 · Left of image",
+    "画面右颊 · Right of image",
+    "鼻部 · Nose",
+    "下巴 · Chin",
+]
 
 
-def analyze_image_bytes(image_bytes, image_index=1):
-    """Experimental image QA and candidate extraction; not a diagnostic model."""
-    pil = Image.open(BytesIO(image_bytes)).convert("RGB")
-    rgb = np.array(pil)
-    height, width = rgb.shape[:2]
-    scale = min(1.0, 1200 / max(width, height))
-    if scale < 1:
-        pil = pil.resize((max(1, int(width * scale)), max(1, int(height * scale))))
-        rgb = np.array(pil)
-        height, width = rgb.shape[:2]
-    gray = cv2.cvtColor(rgb, cv2.COLOR_RGB2GRAY)
-    brightness = float(np.mean(gray))
-    sharpness = float(cv2.Laplacian(gray, cv2.CV_64F).var())
-    warnings, zones = [], []
-    face_detected, face_box = False, None
-    cascade = cv2.CascadeClassifier(cv2.data.haarcascades + "haarcascade_frontalface_default.xml")
-    faces = cascade.detectMultiScale(gray, scaleFactor=1.1, minNeighbors=5, minSize=(70, 70)) if not cascade.empty() else []
-    if len(faces):
-        x, y, w, h = max(faces, key=lambda f: f[2] * f[3])
-        face_detected, face_box = True, [int(x), int(y), int(w), int(h)]
-        regions = {
-            "额头": (0.28, 0.08, 0.72, 0.32),
-            "左脸颊": (0.05, 0.38, 0.42, 0.70),
-            "右脸颊": (0.58, 0.38, 0.95, 0.70),
-            "鼻部": (0.38, 0.34, 0.62, 0.72),
-            "下巴": (0.28, 0.72, 0.72, 0.94),
-        }
-        for label, (x1, y1, x2, y2) in regions.items():
-            crop = rgb[max(0, int(y+h*y1)):min(height, int(y+h*y2)),
-                       max(0, int(x+w*x1)):min(width, int(x+w*x2))]
-            if crop.size:
-                r, g, b = [crop[:, :, i].astype(np.float32) for i in range(3)]
-                zones.append({
-                    "区域": label,
-                    "实验性颜色偏差": round(float(np.mean(r-(g+b)/2)), 2),
-                    "说明": "受光线、肤色、相机和妆容影响，不是临床泛红分数",
-                })
-        face_crop = rgb[y:y+h, x:x+w]
-        hsv = cv2.cvtColor(face_crop, cv2.COLOR_RGB2HSV)
-        red1 = cv2.inRange(hsv, np.array([0,55,55]), np.array([14,255,255]))
-        red2 = cv2.inRange(hsv, np.array([165,55,55]), np.array([180,255,255]))
-        dark = cv2.inRange(hsv, np.array([0,0,0]), np.array([180,110,100]))
-        mask = cv2.bitwise_or(cv2.bitwise_or(red1, red2), dark)
-        mask = cv2.morphologyEx(mask, cv2.MORPH_OPEN, np.ones((3,3), np.uint8))
-        contours, _ = cv2.findContours(mask, cv2.RETR_EXTERNAL, cv2.CHAIN_APPROX_SIMPLE)
-        candidate_count = sum(1 for c in contours if 5 <= cv2.contourArea(c) <= max(30, (w*h)*0.002))
-    else:
-        candidate_count = None
-        warnings.append("未检测到可靠的人脸框；建议使用正面、自然光、无遮挡照片。")
-    if brightness < 65:
-        warnings.append("照片偏暗，颜色分析可信度较低。")
-    elif brightness > 205:
-        warnings.append("照片可能过曝，颜色分析可信度较低。")
-    if sharpness < 45:
-        warnings.append("照片可能模糊，建议重新拍摄。")
-    if width < 320 or height < 320:
-        warnings.append("照片分辨率较低。")
-    return {
-        "image_index": image_index, "resolution": f"{width} × {height}",
-        "brightness": round(brightness, 1), "sharpness": round(sharpness, 1),
-        "face_detected": face_detected, "face_box": face_box, "zones": zones,
-        "spot_candidate_count": candidate_count, "warnings": warnings,
-        "model_note": "Classical computer-vision heuristic; not validated for acne diagnosis or lesion counting.",
-    }
+def analyze(raw, front=True):
+    with Image.open(BytesIO(raw)) as im:
+        if im.width * im.height > 25000000:
+            raise ValueError("请压缩至 2500 万像素以内 / Resize to 25 MP or less")
+        im.thumbnail((1280, 1280))
+        rgb = np.array(ImageOps.exif_transpose(im).convert("RGB"))
+    h, w = rgb.shape[:2]
+    model = cv.FaceDetectorYN.create(
+        str(Path(__file__).with_name("face.onnx")), "", (w, h), 0.8
+    )
+    _, faces = model.detect(cv.cvtColor(rgb, cv.COLOR_RGB2BGR))
+    if faces is None or len(faces) != 1:
+        raise ValueError("请拍摄一张清晰的单人照 / Use a clear single-person portrait")
+    f = faces[0]
+    eyes = f[4:8].reshape(2, 2)
+    d = np.linalg.norm(eyes[1] - eyes[0])
+    if d < 43:
+        raise ValueError("请靠近镜头 / Move closer")
+    x, y = eyes.mean(axis=0)
+    a, b = eyes[1] - eyes[0]
+    M = cv.getRotationMatrix2D(
+        (float(x), float(y)), float(np.degrees(np.arctan2(b, a))), float(150 / d)
+    )
+    M[:, 2] += [220 - x, 205 - y]
+    nose = M @ np.r_[f[8:10], 1.0]
+    if front and abs(nose[0] - 220) > 43:
+        raise ValueError("请正对镜头或标为侧脸 / Face forward or label as side view")
+    img = cv.warpAffine(rgb, M, (440, 500))
+    L, A, B = cv.split(cv.cvtColor(img, cv.COLOR_RGB2LAB))
+    masks = []
+    for cx, cy, rx, ry in [
+        (220, 117, 95, 43),
+        (121, 284, 53, 44),
+        (319, 284, 53, 44),
+        (220, 270, 27, 40),
+        (220, 420, 58, 25),
+    ]:
+        mask = np.zeros_like(L)
+        cv.ellipse(mask, (cx, cy), (rx, ry), 0, 0, 360, 1, -1)
+        masks.append(mask.astype(bool))
+    skin = np.logical_or.reduce(masks)
+    valid = (L > 22) & (L < 248)
+    if valid[skin].mean() < 0.86 or cv.Laplacian(L, cv.CV_32F)[skin].var() < 4:
+        raise ValueError("请在均匀光线下对焦重拍 / Refocus in even light")
+    # Relative redness proxy: a* corrected for some yellow cast, standardized face scale.
+    red = A.astype(float) - 128 - 0.30 * (B.astype(float) - 128)
+    points = []
+    scores = []
+    counts = []
+    contrast = red - cv.GaussianBlur(red, (0, 0), 7)
+    for m in masks:
+        region = m & valid
+        if region.sum() < m.sum() * 0.65:
+            raise ValueError("面部未完整入镜 / Include the full face")
+        scores.append(round(float(np.clip(np.mean(red[region]) * 3 + 12, 0, 100)), 1))
+        seed = (
+            (cv.GaussianBlur(contrast, (5, 5), 0) > 4.5) & region & (red > 8)
+        ).astype("uint8")
+        n, _, stats, centers = cv.connectedComponentsWithStats(seed)
+        before = len(points)
+        for (_, _, bw, bh, area), (px, py) in zip(stats[1:], centers[1:]):
+            if 12 <= area <= 240 and 0.48 < bw / bh < 2.1 and area / (bw * bh) > 0.38:
+                points.append([int(px), int(py)])
+        counts.append(len(points) - before)
+    out = BytesIO()
+    Image.fromarray(rgb).save(out, "JPEG", quality=94)
+    return out.getvalue(), dict(
+        red=round(sum(scores) / 5, 1),
+        spots=len(points),
+        zones=scores,
+        counts=counts,
+        points=points,
+        M=M.tolist(),
+        light=int(np.median(L[skin])),
+        tone=int(np.median(B[skin])),
+        scale=int(d),
+    )
+
+
+def preview(path, result):
+    img = np.asarray(Image.open(path).convert("RGB"))
+    if "M" not in result:
+        return img
+    img = cv.warpAffine(img, np.array(result["M"]), (440, 500))
+    for p in result["points"]:
+        cv.circle(img, tuple(p), 10, (15, 244, 213), 2, cv.LINE_AA)
+    return img

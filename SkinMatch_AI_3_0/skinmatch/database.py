@@ -9,7 +9,9 @@ from datetime import datetime, timezone
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
-DEFAULT_DATA_DIR = Path(__import__("os").environ.get("SKINMATCH_DATA_DIR", ROOT / "data"))
+DEFAULT_DATA_DIR = Path(
+    __import__("os").environ.get("SKINMATCH_DATA_DIR", ROOT / "data")
+)
 DEFAULT_DB_PATH = DEFAULT_DATA_DIR / "skinmatch_v5.db"
 DEFAULT_UPLOAD_DIR = DEFAULT_DATA_DIR / "uploads"
 
@@ -103,9 +105,16 @@ def _safe_name(filename):
     return name[:100] or "photo.jpg"
 
 
-
-def save_photo(user_id, file_bytes, filename, photo_date, angle, analysis,
-               db_path=None, upload_dir=None):
+def save_photo(
+    user_id,
+    file_bytes,
+    filename,
+    photo_date,
+    angle,
+    analysis,
+    db_path=None,
+    upload_dir=None,
+):
     digest = hashlib.sha256(file_bytes).hexdigest()
     root = Path(upload_dir or DEFAULT_UPLOAD_DIR)
     folder = root / user_id / str(photo_date)
@@ -135,8 +144,14 @@ def save_photo(user_id, file_bytes, filename, photo_date, angle, analysis,
             (user_id,photo_date,filename,angle,stored_path,file_hash,analysis_json,created_at)
             VALUES(?,?,?,?,?,?,?,?)""",
             (
-                user_id, str(photo_date), _safe_name(filename), angle, str(target),
-                digest, json.dumps(analysis, ensure_ascii=False), _now(),
+                user_id,
+                str(photo_date),
+                _safe_name(filename),
+                angle,
+                str(target),
+                digest,
+                json.dumps(analysis, ensure_ascii=False),
+                _now(),
             ),
         )
         photo_id = cur.lastrowid
@@ -155,7 +170,8 @@ def _photo_row(row):
 def get_photos(user_id, db_path=None):
     with _db(db_path) as conn:
         rows = conn.execute(
-            "SELECT * FROM photos WHERE user_id=? ORDER BY photo_date,photo_id", (user_id,)
+            "SELECT * FROM photos WHERE user_id=? ORDER BY photo_date,photo_id",
+            (user_id,),
         ).fetchall()
     return [_photo_row(r) for r in rows]
 
@@ -173,7 +189,12 @@ def save_scan(user_id, scan_date, sensor_data, db_path=None):
     with _db(db_path) as conn:
         cur = conn.execute(
             "INSERT INTO scans(user_id,scan_date,sensor_json,created_at) VALUES(?,?,?,?)",
-            (user_id, str(scan_date), json.dumps(sensor_data, ensure_ascii=False), _now()),
+            (
+                user_id,
+                str(scan_date),
+                json.dumps(sensor_data, ensure_ascii=False),
+                _now(),
+            ),
         )
         return cur.lastrowid
 
@@ -229,7 +250,8 @@ def save_feedback(user_id, record_date, data, db_path=None):
 def get_feedback(user_id, db_path=None):
     with _db(db_path) as conn:
         rows = conn.execute(
-            "SELECT data_json FROM feedback WHERE user_id=? ORDER BY record_date", (user_id,)
+            "SELECT data_json FROM feedback WHERE user_id=? ORDER BY record_date",
+            (user_id,),
         ).fetchall()
     result = []
     for row in rows:
@@ -267,7 +289,10 @@ def get_latest_assessment(user_id, db_path=None):
 def export_user_data(user_id, db_path=None):
     return {
         "user": get_user(user_id, db_path),
-        "photos": [{k: v for k, v in p.items() if k != "stored_path"} for p in get_photos(user_id, db_path)],
+        "photos": [
+            {k: v for k, v in p.items() if k != "stored_path"}
+            for p in get_photos(user_id, db_path)
+        ],
         "scans": get_scans(user_id, db_path),
         "feedback": get_feedback(user_id, db_path),
         "latest_assessment": get_latest_assessment(user_id, db_path),

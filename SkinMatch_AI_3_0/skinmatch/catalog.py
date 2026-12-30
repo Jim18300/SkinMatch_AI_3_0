@@ -60,9 +60,32 @@ CURRENT_USE_PRODUCTS = [p["name"] for p in PRODUCTS[:3]]
 
 
 def product_by_id(product_id):
-    return next((p for p in PRODUCTS if p["id"] == product_id), None)
+    return next((p for p in PRODUCTS if p.get("id") == product_id), None)
 
 
 def product_by_name(name):
     normal = str(name).strip().lower()
     return next((p for p in PRODUCTS if p["name"].lower() == normal), None)
+
+
+PRODUCTS.extend(
+    [
+        dict(
+            name="CeraVe PM Facial Moisturizing Lotion",
+            url="https://www.cerave.com/skincare/moisturizers/pm-facial-moisturizing-lotion",
+        ),
+        dict(
+            name="CeraVe Hydrating Facial Cleanser",
+            url="https://www.cerave.com/skincare/cleansers/hydrating-facial-cleanser",
+        ),
+    ]
+)
+CN = [
+    "水杨酸祛痘洁面",
+    "祛痘凝胶",
+    "过氧化苯甲酰泡沫洁面",
+    "理肤泉阿达帕林凝胶",
+    "理肤泉壬二酸凝胶",
+    "夜间保湿乳",
+    "温和保湿洁面",
+]

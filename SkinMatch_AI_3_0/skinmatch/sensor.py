@@ -1,75 +1,228 @@
-import hashlib
-import random
+from pathlib import Path
 import numpy as np
 import plotly.graph_objects as go
 
-ZONE_NAMES = ["额头", "左脸颊", "右脸颊", "鼻部", "下巴"]
 
+def figure(scores):
+    rows = Path(__file__).with_name("face.obj").read_text().splitlines()
+    v = np.array([list(map(float, l.split()[1:])) for l in rows if l.startswith("v ")])
+    f = np.array(
+        [
+            [int(q.split("/")[0]) - 1 for q in l.split()[1:]]
+            for l in rows
+            if l.startswith("f ")
+        ]
+    )
+    x, y, z = v.T
+    weights = np.array(
+        [
+            np.exp(-((x - a) ** 2 + (y - b) ** 2) / r)
+            for a, b, r in [
+                (0, 6, 15),
+                (-4, -1, 10),
+                (4, -1, 10),
+                (0, 0, 5),
+                (0, -7, 9),
+            ]
+        ]
+    )
+    red = np.average(
+        np.broadcast_to(np.array(scores)[:, None], weights.shape),
+        axis=0,
+        weights=weights,
+    )
+    colors = np.clip((red / 70)[:, None], 0, 1)
+    rgb = (1 - colors) * [248, 224, 200] + colors * [183, 41, 55]
+    lips = [
+        61,
+        185,
+        40,
+        39,
+        37,
+        0,
+        267,
+        269,
+        270,
+        409,
+        291,
+        375,
+        321,
+        405,
+        314,
+        17,
+        84,
+        181,
+        91,
+        146,
+        78,
+        191,
+        80,
+        81,
+        82,
+        13,
+        312,
+        311,
+        310,
+        415,
+        308,
+        324,
+        318,
+        402,
+        317,
+        14,
+        87,
+        178,
+        88,
+        95,
+    ]
+    rgb[lips] = [181, 99, 103]
+    fig = go.Figure()
 
-def simulate_sensor_readings(user_id, scan_date, photo_count=0):
-    """Deterministic demo values. They are not real measurements from a physical device."""
-    seed_text = f"{user_id}:{scan_date}:{photo_count}:skin-sensor-pro"
-    seed = int(hashlib.sha256(seed_text.encode("utf-8")).hexdigest()[:12], 16)
-    rng = random.Random(seed)
-    readings = {
-        "hydration_pct": round(rng.uniform(39, 64), 1),
-        "surface_ph": round(rng.uniform(4.8, 5.9), 2),
-        "texture_index": int(rng.uniform(22, 58)),
-        "sebum_index": int(rng.uniform(28, 76)),
-        "temperature_c": round(rng.uniform(32.1, 34.8), 1),
-        "redness_index": int(rng.uniform(12, 43)),
-        "acne_candidate_count": int(rng.uniform(6, 28)),
-    }
-    zones = []
-    for zone in ZONE_NAMES:
-        zones.append({
-            "面部区域": zone,
-            "水分指数 (%)": round(max(15, min(85, readings["hydration_pct"] + rng.uniform(-8, 8))), 1),
-            "表面 pH": round(readings["surface_ph"] + rng.uniform(-0.25, 0.25), 2),
-            "纹理/凹凸指数": max(0, min(100, readings["texture_index"] + int(rng.uniform(-12, 12)))),
-            "皮脂指数": max(0, min(100, readings["sebum_index"] + int(rng.uniform(-15, 15)))),
-            "泛红指数": max(0, min(100, readings["redness_index"] + int(rng.uniform(-10, 10)))),
-        })
-    return {
-        "device": "Skin Sensor Pro · conceptual spherical sensor",
-        "mode": "SIMULATED DEMO DATA",
-        "scan_date": str(scan_date),
-        "photo_count_reference": int(photo_count),
-        "readings": readings,
-        "zones": zones,
-        "disclaimer": "Simulated values only. No physical sensor is connected.",
-    }
+    def mesh(p, t, **kwargs):
+        fig.add_trace(
+            go.Mesh3d(
+                x=p[:, 0],
+                y=p[:, 2] * -1,
+                z=p[:, 1],
+                i=t[:, 0],
+                j=t[:, 1],
+                k=t[:, 2],
+                lighting=dict(
+                    ambient=0.57, diffuse=0.75, specular=0.13, roughness=0.78
+                ),
+                lightposition=dict(x=-15, y=-40, z=45),
+                hoverinfo="skip",
+                showscale=False,
+                **kwargs
+            )
+        )
 
+    mesh(v, f, vertexcolor=["rgb(%d,%d,%d)" % tuple(c) for c in rgb])
 
-def make_3d_face_figure(scan):
-    """Interactive conceptual facial surface; not a true 3D scan reconstruction."""
-    readings = scan.get("readings", {})
-    x = np.linspace(-0.9, 0.9, 90)
-    y = np.linspace(-1.2, 1.2, 110)
-    X, Y = np.meshgrid(x, y)
-    mask = (X / 0.78) ** 2 + (Y / 1.12) ** 2 <= 1.0
-    Z = 0.06 + 0.10 * np.exp(-((X / 0.42) ** 2 + ((Y + 0.08) / 0.78) ** 2))
-    Z += 0.30 * np.exp(-((X / 0.14) ** 2 + ((Y + 0.05) / 0.40) ** 2))
-    Z += 0.10 * np.exp(-(((np.abs(X) - 0.43) / 0.23) ** 2 + ((Y + 0.15) / 0.34) ** 2))
-    Z += 0.07 * np.exp(-((X / 0.28) ** 2 + ((Y - 0.60) / 0.22) ** 2))
-    Z = np.where(mask, Z, np.nan)
-    base = float(readings.get("redness_index", 25))
-    texture = float(readings.get("texture_index", 35))
-    surface = base + 0.28 * texture * np.exp(-((X / 0.75) ** 2 + ((Y + 0.05) / 0.85) ** 2))
-    surface += 8 * np.exp(-(((np.abs(X) - 0.42) / 0.20) ** 2 + ((Y + 0.1) / 0.35) ** 2))
-    surface = np.where(mask, surface, np.nan)
-    fig = go.Figure(data=[go.Surface(
-        x=X, y=Y, z=Z, surfacecolor=surface, colorscale="RdYlBu_r",
-        cmin=10, cmax=75, colorbar=dict(title="Demo signal"), opacity=0.98,
-    )])
+    def line(idx, col, width):
+        p = v[idx]
+        fig.add_trace(
+            go.Scatter3d(
+                x=p[:, 0],
+                y=-p[:, 2] - 0.045,
+                z=p[:, 1],
+                mode="lines",
+                line=dict(color=col, width=width),
+                hoverinfo="skip",
+            )
+        )
+
+    for idx in [[70, 63, 105, 66, 107], [336, 296, 334, 293, 300]]:
+        line(idx, "#684138", 6)
+    for idx, col in [
+        (
+            [
+                33,
+                246,
+                161,
+                160,
+                159,
+                158,
+                157,
+                173,
+                133,
+                155,
+                154,
+                153,
+                145,
+                144,
+                163,
+                7,
+            ],
+            "#fcf3e7",
+        ),
+        (
+            [
+                263,
+                466,
+                388,
+                387,
+                386,
+                385,
+                384,
+                398,
+                362,
+                382,
+                381,
+                380,
+                374,
+                373,
+                390,
+                249,
+            ],
+            "#fcf3e7",
+        ),
+        (
+            [
+                78,
+                191,
+                80,
+                81,
+                82,
+                13,
+                312,
+                311,
+                310,
+                415,
+                308,
+                324,
+                318,
+                402,
+                317,
+                14,
+                87,
+                178,
+                88,
+                95,
+            ],
+            "#603436",
+        ),
+    ]:
+        p = v[idx]
+        c = p.mean(axis=0)
+        c[2] += 0.28
+        n = len(p)
+        mesh(
+            np.vstack([p, c]),
+            np.array([[n, i, (i + 1) % n] for i in range(n)]),
+            color=col,
+        )
+        line(idx[: n // 2 + 1], "#503438", 3)
+        if n == 16:
+            for r, color in [(0.32, "#453128"), (0.16, "#171921")]:
+                theta = np.linspace(0, np.pi * 2, 40, endpoint=False)
+                c[2] += 0.025
+                ring = (
+                    c
+                    + np.array(
+                        [r * np.cos(theta), r * np.sin(theta), np.zeros_like(theta)]
+                    ).T
+                )
+                mesh(
+                    np.vstack([ring, c]),
+                    np.array([[40, i, (i + 1) % 40] for i in range(40)]),
+                    color=color,
+                )
+    hidden = dict(visible=False)
     fig.update_layout(
-        title="Skin Sensor Pro · 3D facial surface concept",
-        height=520, margin=dict(l=0, r=0, t=55, b=0),
-        paper_bgcolor="rgba(0,0,0,0)",
+        height=430,
+        margin=dict(l=0, r=0, t=0, b=0),
+        showlegend=False,
+        paper_bgcolor="#f6efe9",
         scene=dict(
-            xaxis=dict(visible=False), yaxis=dict(visible=False), zaxis=dict(visible=False),
-            aspectmode="manual", aspectratio=dict(x=1, y=1.25, z=0.35),
-            camera=dict(eye=dict(x=1.65, y=0.1, z=0.45)), bgcolor="rgba(0,0,0,0)",
+            xaxis=hidden,
+            yaxis=hidden,
+            zaxis=hidden,
+            aspectmode="data",
+            dragmode="orbit",
+            camera=dict(
+                eye=dict(x=0.16, y=-1.52, z=0.03), projection=dict(type="orthographic")
+            ),
         ),
     )
     return fig

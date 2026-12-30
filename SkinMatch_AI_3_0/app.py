@@ -1,647 +1,540 @@
-import json
-import re
+import re, json
 from datetime import date
 from pathlib import Path
-
-import pandas as pd
 import streamlit as st
-
-from skinmatch.analysis import analyze_image_bytes
-from skinmatch.cases import load_cases, find_similar_cases
-from skinmatch.catalog import PRODUCTS, CURRENT_USE_PRODUCTS, product_by_id
-from skinmatch.database import (
-    init_db, create_user, get_user, update_user_profile,
-    save_photo, get_photos, get_photos_for_date,
-    save_scan, get_scans, get_scan_for_date,
-    save_feedback, get_feedback, save_assessment,
-    get_latest_assessment, export_user_data, delete_user_data,
-)
-from skinmatch.logic import (
-    evaluate_tolerance, calculate_efficacy, recommend_product,
-    predict_sensor_trend,
-)
-from skinmatch.sensor import simulate_sensor_readings, make_3d_face_figure
-
-ROOT = Path(__file__).parent
-DATA_DIR = Path(__import__("os").environ.get("SKINMATCH_DATA_DIR", ROOT / "data"))
-UPLOAD_DIR = DATA_DIR / "uploads"
+import pandas as pd
+from skinmatch import database as db
+from skinmatch.analysis import analyze, preview, ZONES
+from skinmatch.catalog import PRODUCTS, CN, CURRENT_USE_PRODUCTS
+from skinmatch.logic import compare
 
 st.set_page_config(
-    page_title="SkinMatch AI 5.0 | Skin Sensor Pro",
-    page_icon="◉",
-    layout="wide",
-    initial_sidebar_state="expanded",
+    page_title="SkinMatch 5.1 · 肌肤追踪",
+    layout="centered",
+    initial_sidebar_state="collapsed",
 )
-init_db()
-
 st.markdown(
-    """
-    <style>
-    @import url('https://fonts.googleapis.com/css2?family=DM+Sans:wght@400;500;600;700&family=Manrope:wght@400;500;600;700;800&display=swap');
-    .stApp {background:#f7f7f5;color:#171717}
-    .main .block-container {max-width:1320px;padding-top:1.2rem;padding-bottom:3rem}
-    h1,h2,h3 {font-family:'Manrope','DM Sans',sans-serif;letter-spacing:-.025em}
-    .hero {padding:1.45rem 1.7rem;border-radius:20px;color:#fff;background:linear-gradient(115deg,#161616 0%,#343434 52%,#6b1d2a 100%);margin-bottom:1rem}
-    .hero h1 {color:#fff;margin:0;font-size:2.25rem}
-    .hero p {color:#e8e8e8;margin:.35rem 0 0 0}
-    .eyebrow {text-transform:uppercase;letter-spacing:.16em;font-size:.72rem;color:#a7a7a7;font-weight:700}
-    .sensor-panel {display:flex;align-items:center;gap:1.15rem;padding:1rem 1.15rem;border:1px solid #e5e1dc;border-radius:18px;background:linear-gradient(110deg,#fff,#f4f1ed);margin:.35rem 0 1rem 0}
-    .sensor-orb {width:76px;height:76px;flex:0 0 76px;border-radius:50%;background:radial-gradient(circle at 32% 28%,#fff 0%,#e7e7e7 13%,#aab2bc 28%,#424d5a 56%,#101317 76%);box-shadow:inset -8px -9px 17px #0007,inset 5px 5px 12px #fff9,0 8px 20px #0002;position:relative}
-    .sensor-orb:after {content:'';position:absolute;inset:10px;border:1px solid #ffffff88;border-radius:50%;box-shadow:0 0 16px #fff8}
-    .sensor-panel h3 {margin:0 0 .25rem 0;font-size:1.1rem}
-    .sensor-panel p {margin:0;color:#60646a;font-size:.9rem;line-height:1.45}
-    .sensor-pill {display:inline-block;border:1px solid #d9d2ca;border-radius:999px;padding:.22rem .62rem;color:#5a2730;background:#fff;font-size:.72rem;font-weight:700;letter-spacing:.04em;margin-bottom:.35rem}
-    .soft-card,.product-card,.case-card {border:1px solid #e8e5e1;background:#fff;border-radius:16px;padding:1rem 1.1rem;margin:.5rem 0}
-    .muted {color:#6c7076;font-size:.88rem}
-    div[data-testid="stMetric"] {background:#fff;border:1px solid #ece8e3;padding:.65rem .8rem;border-radius:13px}
-    [data-testid="stSidebar"] {background:#f0eeeb}
-    </style>
-    """,
+    """<style>
+.block-container{max-width:920px;padding-top:3.6rem;padding-bottom:5rem}
+h1,h2,h3{letter-spacing:-.035em}
+[data-testid=stMetric]{background:white;border:1px solid #e4dcd6;padding:14px;border-radius:14px}
+[data-testid=stMetricValue]{font-size:1.6rem}
+.stButton button,.stLinkButton a{min-height:45px;border-radius:12px}
+</style><div style="font: 28px Georgia;color:#642537;letter-spacing:2px">SkinMatch <small> / 5.1</small></div>""",
     unsafe_allow_html=True,
 )
+db.init_db()
+s = st.session_state
+uid = st.query_params.get("profile", "")
+user = db.get_user(uid)
+p = user["profile"] if user else {}
 
 
-def render_hero():
-    st.markdown(
-        """
-        <div class="hero">
-          <div class="eyebrow">SkinMatch Adaptive AI · Version 5.0</div>
-          <h1>SkinMatch AI</h1>
-          <p>From skin snapshots to a longitudinal skin profile — powered by the Skin Sensor Pro concept.</p>
-        </div>
-        """,
-        unsafe_allow_html=True,
+def go(page):
+    s.page = page
+    st.rerun()
+
+
+def logout():
+    s.clear()
+    st.query_params.clear()
+    st.rerun()
+
+
+def heading(zh, en):
+    st.subheader(zh + " · " + en)
+
+
+def nextstep(label, page):
+    if st.button(label, type="primary", width="stretch"):
+        go(page)
+
+
+if not user or "pro" not in p or s.get("page") == "mode":
+    heading("选择记录方式", "Choose your experience")
+    st.write("用照片跟踪泛红和痘痘变化。 / Track redness and blemishes over time.")
+    name = (
+        user["nickname"]
+        if user
+        else st.text_input("昵称 / Nickname", max_chars=24).strip()
     )
-
-
-def render_sensor_panel(title, description, scan=None, compact=True):
-    st.markdown(
-        f"""
-        <div class="sensor-panel">
-          <div class="sensor-orb"></div>
-          <div style="flex:1">
-            <span class="sensor-pill">SKIN SENSOR PRO · CONCEPT DEVICE</span>
-            <h3>{title}</h3><p>{description}</p>
-          </div>
-        </div>
-        """,
-        unsafe_allow_html=True,
+    mode = st.radio(
+        "是否使用扫描仪？ / Use a scanner?",
+        ["不用，仅照片 / Photos only", "使用 Skin Sensor Pro · 3D 演示 / 3D demo"],
+        index=int(p.get("pro", False)),
     )
-    if scan:
-        r = scan.get("readings", {})
-        metrics = [
-            ("Hydration", f'{r.get("hydration_pct", "—")}%'),
-            ("Surface pH", str(r.get("surface_ph", "—"))),
-            ("Texture", f'{r.get("texture_index", "—")}/100'),
-            ("Redness", f'{r.get("redness_index", "—")}/100'),
-            ("Sebum", f'{r.get("sebum_index", "—")}/100'),
-            ("Temperature", f'{r.get("temperature_c", "—")}°C'),
-        ][:4 if compact else 6]
-        cols = st.columns(len(metrics))
-        for col, (label, value) in zip(cols, metrics):
-            col.metric(label, value)
-
-
-def infer_photo_date(filename, fallback):
-    match = re.search(r"(20\d{2})[-_]?([01]\d)[-_]?([0-3]\d)", filename)
-    if match:
-        try:
-            return date(int(match.group(1)), int(match.group(2)), int(match.group(3)))
-        except ValueError:
-            pass
-    return fallback
-
-
-def infer_angle(filename):
-    lower = filename.lower()
-    if any(x in lower for x in ["left", "左脸", "左侧"]):
-        return "left"
-    if any(x in lower for x in ["right", "右脸", "右侧"]):
-        return "right"
-    return "front"
-
-
-def show_login():
-    render_hero()
-    st.markdown("## Create your SkinMatch profile")
-    st.write("输入昵称即可开始。系统会在当前浏览器中记住个人档案，不需要邮箱、手机号或第三方账号。")
-    st.info(
-        "昵称档案不是安全身份认证。个人档案通过专属链接标识；不要把登录后的完整链接转发给别人。"
-        "公开演示环境请勿上传高度敏感的真实皮肤照片。"
+    if mode.startswith("使用"):
+        st.info(
+            "可旋转脸模与模拟读数，无硬件连接。 / Interactive face with simulated readings. No device connected."
+        )
+    st.caption(
+        "昵称仅用于演示。收藏专属网址可返回，持链接者可查看档案，请勿分享。 / Demo only. Bookmark your private link. Anyone with it can access your records."
     )
-    with st.form("create_profile_form"):
-        nickname = st.text_input("Your nickname / 你的昵称", max_chars=24, placeholder="例如：SkinExplorer")
-        submitted = st.form_submit_button("Create profile / 创建档案", type="primary", use_container_width=True)
-    if submitted:
-        if not nickname.strip():
-            st.error("请先输入昵称。")
-        else:
-            uid = create_user(nickname.strip())
-            st.query_params["profile"] = uid
-            st.rerun()
-
-
-render_hero()
-profile_id = st.query_params.get("profile", "")
-user = get_user(profile_id) if profile_id else None
-if not user:
-    show_login()
+    if st.button(
+        "开始 / Start", type="primary", disabled=not name, width="stretch"
+    ):
+        uid = uid if user else db.create_user(name)
+        p["pro"] = mode.startswith("使用")
+        db.update_user_profile(uid, p)
+        st.query_params["profile"] = uid
+        go("add")
     st.stop()
-
-nickname = user["nickname"]
-profile = user.get("profile", {}) or {}
-photos = get_photos(profile_id)
-scans = get_scans(profile_id)
-feedbacks = get_feedback(profile_id)
-latest_scan = scans[-1] if scans else None
-latest_assessment = get_latest_assessment(profile_id)
-
-with st.sidebar:
-    st.markdown(f"### Hello, {nickname}")
-    st.caption("Your private demo profile")
-    st.markdown("---")
-    page = st.radio(
-        "WORKSPACE",
-        [
-            "01 · Profile & Photo Archive",
-            "02 · Skin Sensor Pro Scan",
-            "03A · Tolerance Monitoring",
-            "03B · Acne Efficacy Tracking",
-            "04 · Adaptive Product Matching",
-            "05 · Longitudinal Dashboard",
-            "06 · Similar Skin Journeys",
-        ],
-        label_visibility="collapsed",
-    )
-    st.markdown("---")
-    st.caption(f"Archived photos: {len(photos)}")
-    st.caption(f"Sensor scans: {len(scans)}")
-    st.caption(f"Follow-up records: {len(feedbacks)}")
-    if st.button("Switch / log out", use_container_width=True):
-        try:
-            del st.query_params["profile"]
-        except Exception:
-            st.query_params.clear()
-        st.rerun()
-    st.caption("Prototype only · not a medical diagnosis")
-
-
-if page.startswith("01"):
-    st.header("01 · Profile & Photo Archive")
-    render_sensor_panel(
-        "Personal baseline",
-        "Skin Sensor Pro starts with your personal baseline. Photos, product use and later sensor scans are stored on this profile for future comparison.",
-        latest_scan,
-    )
-    skin_types = ["不确定", "油性", "干性", "混合性", "中性", "敏感倾向"]
-    acne_patterns = ["混合型", "黑头/闭口为主", "红色炎性痘为主", "痘印/肤色不均为主"]
-    with st.form("profile_settings_form"):
-        c1, c2 = st.columns(2)
-        with c1:
-            skin_type = st.selectbox("Skin type / 肤质", skin_types, index=skin_types.index(profile.get("skin_type", "不确定")) if profile.get("skin_type", "不确定") in skin_types else 0)
-            acne_pattern = st.selectbox("Main acne pattern / 主要痤疮表现", acne_patterns, index=acne_patterns.index(profile.get("acne_pattern", "混合型")) if profile.get("acne_pattern", "混合型") in acne_patterns else 0)
-            current_products = st.multiselect("Currently using (original 3 input products)", CURRENT_USE_PRODUCTS, default=[x for x in profile.get("current_products", []) if x in CURRENT_USE_PRODUCTS])
-        with c2:
-            product_start = st.date_input("Current routine start date", value=date.fromisoformat(profile["product_start"]) if profile.get("product_start") else date.today())
-            use_frequency = st.selectbox("Usage consistency", ["基本按计划使用", "偶尔漏用", "经常漏用/不规律", "已暂停", "不确定"], index=["基本按计划使用", "偶尔漏用", "经常漏用/不规律", "已暂停", "不确定"].index(profile.get("use_frequency", "不确定")) if profile.get("use_frequency", "不确定") in ["基本按计划使用", "偶尔漏用", "经常漏用/不规律", "已暂停", "不确定"] else 4)
-            baseline_count = st.number_input("Baseline lesion count (user-confirmed)", min_value=0, max_value=500, value=int(profile.get("baseline_count", 0)))
-            pregnancy_caution = st.checkbox("Pregnant / trying to conceive / breastfeeding", value=bool(profile.get("pregnancy_caution", False)))
-        other_product = st.text_input("Other product or ingredient (optional)", value=profile.get("other_product", ""), placeholder="未知成分会触发保守筛选")
-        save_profile = st.form_submit_button("Save profile settings", type="primary")
-    if save_profile:
-        profile.update({
-            "skin_type": skin_type, "acne_pattern": acne_pattern,
-            "current_products": current_products, "product_start": str(product_start),
-            "use_frequency": use_frequency, "baseline_count": int(baseline_count),
-            "pregnancy_caution": pregnancy_caution, "other_product": other_product.strip(),
-        })
-        update_user_profile(profile_id, profile)
-        st.success("个人资料已保存。")
-
-    st.divider()
-    st.subheader("Batch upload · Multi-day photo archive")
-    st.write("一次性选择多张不同日期的照片。建议文件名包含日期，例如 `2026-12-01_front.jpg`、`2026-12-03_left.jpg`。系统会自动识别日期和角度，并允许你修改。")
-    fallback_date = st.date_input("Fallback date for filenames without a date", value=date.today(), key="photo_fallback_date")
-    uploaded = st.file_uploader("Upload multiple photos / 批量上传照片", type=["jpg", "jpeg", "png", "webp"], accept_multiple_files=True, key="multi_day_photos")
-    if uploaded:
-        rows = [{"filename": f.name, "photo_date": infer_photo_date(f.name, fallback_date), "angle": infer_angle(f.name)} for f in uploaded]
-        meta_df = st.data_editor(
-            pd.DataFrame(rows), hide_index=True, use_container_width=True,
-            disabled=["filename"],
-            column_config={
-                "photo_date": st.column_config.DateColumn("Photo date"),
-                "angle": st.column_config.SelectboxColumn("Angle", options=["front", "left", "right"]),
-            },
-            key="photo_batch_metadata",
-        )
-        consent = st.checkbox("I consent to store these demo photos on the app server for my profile.", key="photo_storage_consent")
-        if st.button("Archive all selected photos", type="primary", disabled=not consent):
-            saved, skipped = 0, 0
-            for f, row in zip(uploaded, meta_df.to_dict("records")):
-                photo_date = pd.to_datetime(row["photo_date"]).date().isoformat()
-                raw = f.getvalue()
-                try:
-                    analysis = analyze_image_bytes(raw, image_index=saved + 1)
-                except Exception as exc:
-                    analysis = {"warnings": [f"Image analysis unavailable: {exc}"], "face_detected": False}
-                result = save_photo(profile_id, raw, f.name, photo_date, str(row["angle"]), analysis, upload_dir=UPLOAD_DIR)
-                if result.get("duplicate"):
-                    skipped += 1
-                else:
-                    saved += 1
-            st.success(f"Archived {saved} photo(s). Skipped {skipped} duplicate(s).")
-            st.rerun()
-
-    st.divider()
-    st.subheader("Archived photos")
-    photos = get_photos(profile_id)
-    if photos:
-        st.dataframe(pd.DataFrame([{
-            "Date": p["photo_date"], "File": p["filename"], "Angle": p["angle"],
-            "Face detected": p.get("analysis", {}).get("face_detected", False),
-            "Experimental candidates": p.get("analysis", {}).get("spot_candidate_count", "—"),
-        } for p in photos]), use_container_width=True, hide_index=True)
-        st.caption("照片保存在当前应用服务器的数据目录。公开演示环境不适合存储真实敏感照片。")
-    else:
-        st.info("还没有照片。你可以一次性上传多天的照片，建立自己的时间线。")
-
-    with st.expander("Optional · Import an existing AI result JSON"):
-        original_json = st.file_uploader("Import original AI JSON", type=["json"], key="original_ai_import")
-        if original_json and st.button("Save imported AI result"):
-            try:
-                imported = json.loads(original_json.getvalue().decode("utf-8"))
-                profile["original_ai"] = imported if isinstance(imported, dict) else {}
-                update_user_profile(profile_id, profile)
-                st.success("原有 AI 结果已加入个人档案。")
-            except Exception:
-                st.error("无法读取 JSON，请检查文件格式。")
-
-
-elif page.startswith("02"):
-    st.header("02 · Skin Sensor Pro Scan")
-    st.write("Professional-style home scanning concept / 居家专业级皮肤扫描概念")
-    render_sensor_panel(
-        "360° spherical sensing core",
-        "球形扫描核心以多方向感知为概念，结合 2D 照片、3D 面部曲面示意和多维传感数据，建立个人皮肤数字档案。",
-        latest_scan,
-        compact=False,
-    )
-    photo_dates = sorted({p["photo_date"] for p in photos})
-    selected_date = st.selectbox("Select scan date / 选择扫描日期", photo_dates, index=len(photo_dates)-1) if photo_dates else st.date_input("Scan date", value=date.today()).isoformat()
-    day_photos = get_photos_for_date(profile_id, selected_date)
-    if day_photos:
-        st.subheader(f"Photo set · {selected_date}")
-        image_cols = st.columns(min(3, len(day_photos)))
-        for i, p in enumerate(day_photos):
-            with image_cols[i % len(image_cols)]:
-                if Path(p["stored_path"]).exists():
-                    st.image(p["stored_path"], caption=f'{p["angle"]} · {p["filename"]}', use_container_width=True)
-                warnings = p.get("analysis", {}).get("warnings", [])
-                if warnings:
-                    st.caption(" · ".join(warnings[:2]))
-    else:
-        st.info("该日期没有已归档照片。仍可生成概念扫描数据用于展示，但它不是实际设备测量。")
-
-    st.markdown("### Scan console")
-    c1, c2 = st.columns([1, 2])
-    with c1:
-        st.markdown(
-            """
-            <div class="soft-card" style="text-align:center;padding:1.5rem">
-              <div class="sensor-orb" style="width:118px;height:118px;margin:0 auto 1rem auto"></div>
-              <h3>Skin Sensor Pro</h3><p class="muted">Spherical multi-sensor core</p>
-              <span class="sensor-pill">DEMO SIMULATION</span>
-            </div>
-            """,
-            unsafe_allow_html=True,
-        )
-        run_scan = st.button("Start Skin Sensor Pro scan / 开始模拟扫描", type="primary", use_container_width=True)
-    with c2:
-        st.markdown("**Conceptual sensing channels / 概念检测通道**")
-        st.write("- Hydration · 水分趋势\n- Surface pH · 皮肤表面 pH\n- Surface relief / texture · 表面凹凸与纹理\n- Sebum · 皮脂信号\n- Surface temperature · 表面温度\n- Redness distribution · 泛红区域分布\n- Acne morphology candidates · 痤疮外观候选区域")
-        st.caption("以上是未来设备的设计目标；本原型通过模拟数值展示界面，不连接真实传感器。")
-    if run_scan:
-        sensor_data = simulate_sensor_readings(profile_id, selected_date, len(day_photos))
-        save_scan(profile_id, selected_date, sensor_data)
-        st.success("模拟扫描已保存到个人历史记录。")
-        st.rerun()
-
-    scan = get_scan_for_date(profile_id, selected_date)
-    if scan:
-        readings = scan["readings"]
-        st.divider()
-        st.subheader("3D facial digital twin · 3D 面部数字模型")
-        st.plotly_chart(make_3d_face_figure(scan), use_container_width=True, key=f"face_model_{scan['scan_id']}")
-        st.caption("这是根据概念传感数据生成的可旋转 3D 曲面示意，不是由单张照片重建的真实医学级 3D 脸模。")
-        cols = st.columns(4)
-        cols[0].metric("Hydration", f'{readings["hydration_pct"]}%')
-        cols[1].metric("Surface pH", readings["surface_ph"])
-        cols[2].metric("Texture", f'{readings["texture_index"]}/100')
-        cols[3].metric("Sebum", f'{readings["sebum_index"]}/100')
-        cols2 = st.columns(3)
-        cols2[0].metric("Temperature", f'{readings["temperature_c"]} °C')
-        cols2[1].metric("Redness index", f'{readings["redness_index"]}/100')
-        cols2[2].metric("Acne candidates", readings["acne_candidate_count"])
-        st.subheader("Five facial zones · 五区域数据")
-        st.dataframe(pd.DataFrame(scan.get("zones", [])), use_container_width=True, hide_index=True)
-        st.warning("DEMO DATA：数值由模拟器生成，只用于展示未来设备的数据结构，不是真实测量或医学结论。")
-    else:
-        st.info("选择日期后点击 Start Scan，即可生成该日期的 Skin Sensor Pro 概念数据。")
-
-
-elif page.startswith("03A"):
-    st.header("03A · Tolerance Monitoring")
-    render_sensor_panel(
-        "Sensor-assisted tolerability",
-        "Skin Sensor Pro 为耐受性评估提供水分、表面 pH、泛红和温度等辅助信号；用户症状反馈仍然是核心依据。",
-        latest_scan,
-    )
-    st.write("本模块与 3B 疗效分析并列。它重点判断是否出现刺激信号，而不是判断药物是否产生耐药。")
-    with st.form("tolerance_form"):
-        fdate = st.date_input("Assessment date / 评估日期", value=date.today())
-        c1, c2 = st.columns(2)
-        with c1:
-            redness = st.slider("Redness / 泛红", 0, 3, 0)
-            dryness = st.slider("Dryness / 干燥紧绷", 0, 3, 0)
-            stinging = st.slider("Stinging or burning / 刺痛灼热", 0, 3, 0)
-        with c2:
-            peeling = st.slider("Peeling / 脱皮", 0, 3, 0)
-            itching = st.slider("Itching / 瘙痒", 0, 3, 0)
-            symptom_trend = st.selectbox("Recent symptom trend / 症状趋势", ["不确定", "正在改善", "基本不变", "正在加重"])
-        onset = st.selectbox(
-            "Relation to product use / 与产品使用的时间关系",
-            ["不确定/没有明显关系", "使用后数小时内出现", "开始使用后 1–3 天出现", "连续使用数周后出现", "停用后有所缓解"],
-        )
-        severe_swelling = st.checkbox("明显面部/眼周肿胀")
-        blistering = st.checkbox("水疱、破溃或明显渗液")
-        severe_pain = st.checkbox("严重疼痛或快速恶化")
-        breathing_issue = st.checkbox("呼吸困难、喉咙紧缩或全身严重过敏表现")
-        submitted = st.form_submit_button("Save feedback & assess tolerance / 保存反馈并分析", type="primary")
-    if submitted:
-        record = {
-            "date": fdate.isoformat(),
-            "redness": redness, "dryness": dryness, "stinging": stinging,
-            "peeling": peeling, "itching": itching,
-            "symptom_trend": symptom_trend, "onset": onset,
-            "severe_swelling": severe_swelling, "blistering": blistering,
-            "severe_pain": severe_pain, "breathing_issue": breathing_issue,
-            "current_products": profile.get("current_products", []),
-        }
-        save_feedback(profile_id, fdate.isoformat(), record)
-        scan_for_date = get_scan_for_date(profile_id, fdate.isoformat())
-        sensor_readings = scan_for_date.get("readings", {}) if scan_for_date else {}
-        result = evaluate_tolerance(record, sensor_readings)
-        save_assessment(profile_id, fdate.isoformat(), result)
-        st.success("耐受性评估已保存。")
-
-    latest_assessment = get_latest_assessment(profile_id)
-    if latest_assessment:
-        result = latest_assessment["result"]
-        st.divider()
-        st.subheader("Tolerance assessment result")
-        st.metric("Current tolerance signal / 当前耐受性信号", result["level"])
-        st.progress(min(1.0, result["score"] / 15))
-        st.write(f"Demo score: **{result['score']}/15** · Sensor watch flags: **{len(result.get('sensor_flags', []))}**")
-        st.markdown("**What the system noticed / 分析依据**")
-        for item in result.get("reasons", []):
-            st.write(f"- {item}")
-        st.markdown("**Suggested next step / 下一步建议**")
-        for item in result.get("actions", []):
-            st.write(f"- {item}")
-        if result["level"] in ["HIGH", "URGENT REVIEW"]:
-            st.error("高风险或严重警示表现：不要依靠本原型自行调整治疗，请及时寻求医疗专业人员评估；呼吸困难等严重过敏表现应立即寻求急救。")
-        st.caption("该规则评分不是经过验证的临床量表。传感器模拟值不能证明某款产品导致了症状。")
-    else:
-        st.info("填写症状反馈后即可生成第一次耐受性分析。")
-
-
-elif page.startswith("03B"):
-    st.header("03B · Acne Efficacy Tracking")
-    render_sensor_panel(
-        "3D surface & acne progress",
-        "Skin Sensor Pro 的纹理与 3D 曲面变化用于辅助展示皮肤表面变化；痤疮数量仍以用户确认记录为主要基准。",
-        latest_scan,
-    )
-    st.write("先分析疗效是否改善、恶化或进入可能的平台期，再考虑是否需要调整。平台期不等于耐药。")
-    with st.form("efficacy_record_form"):
-        record_date = st.date_input("Record date / 记录日期", value=date.today())
-        lesion_count = st.number_input("Current acne lesion count (user-confirmed) / 当前皮损数量（用户确认）", min_value=0, max_value=500, value=0)
-        adherence = st.selectbox("Routine adherence / 使用依从性", ["基本按计划使用", "偶尔漏用", "经常漏用/不规律", "已暂停", "不确定"])
-        notes = st.text_area("Notes / 补充说明（可选）", placeholder="例如：最近换了产品、漏用、日晒或旅行等")
-        save_efficacy_record = st.form_submit_button("Save efficacy record / 保存疗效记录", type="primary")
-    if save_efficacy_record:
-        save_feedback(
-            profile_id, record_date.isoformat(),
-            {
-                "date": record_date.isoformat(),
-                "lesion_count": int(lesion_count),
-                "adherence": adherence,
-                "notes": notes,
-                "current_products": profile.get("current_products", []),
-            },
-        )
-        st.success("疗效记录已保存。")
-
-    feedbacks = get_feedback(profile_id)
-    efficacy = calculate_efficacy(feedbacks, int(profile.get("baseline_count", 0)))
-    a, b, c = st.columns(3)
-    a.metric("Improvement / 改善率", efficacy["improvement_label"])
-    b.metric("Observation / 观察时间", efficacy["weeks_label"])
-    c.metric("Plateau / 平台期", efficacy["plateau_label"])
-    for reason in efficacy["reasons"]:
-        st.write(f"- {reason}")
-    valid = [r for r in feedbacks if r.get("lesion_count") is not None]
-    if valid:
-        st.subheader("User-confirmed acne count trend")
-        df = pd.DataFrame(valid)
-        df["date"] = pd.to_datetime(df["date"])
-        st.line_chart(df.set_index("date")[["lesion_count"]])
-        st.dataframe(df[["date", "lesion_count", "adherence", "notes"]], use_container_width=True, hide_index=True)
-    if scans:
-        sensor_df = pd.DataFrame([
-            {
-                "date": s["scan_date"],
-                "texture_index": s["readings"].get("texture_index"),
-                "redness_index": s["readings"].get("redness_index"),
-                "hydration_pct": s["readings"].get("hydration_pct"),
-            } for s in scans
-        ])
-        if not sensor_df.empty:
-            sensor_df["date"] = pd.to_datetime(sensor_df["date"])
-            st.subheader("Skin Sensor Pro trend signals")
-            st.line_chart(sensor_df.set_index("date")[["texture_index", "redness_index", "hydration_pct"]])
-    st.caption("照片候选数量、纹理指数和用户确认的皮损数量是不同指标，不应混为一谈。图像候选计数不是临床识别，也不能单独证明疗效。")
-
-
-elif page.startswith("04"):
-    st.header("04 · Adaptive Product Matching")
-    render_sensor_panel(
-        "Sensor-informed product decision",
-        "Skin Sensor Pro 数据与耐受性、疗效时间线共同进入决策。系统只在原来的五款产品中筛选，不自动增加用量或叠加多种活性成分。",
-        latest_scan,
-    )
-    feedbacks = get_feedback(profile_id)
-    efficacy = calculate_efficacy(feedbacks, int(profile.get("baseline_count", 0)))
-    tolerance = latest_assessment["result"] if latest_assessment else evaluate_tolerance(
-        feedbacks[-1] if feedbacks else {},
-        latest_scan.get("readings", {}) if latest_scan else {},
-    )
-    decision = recommend_product(profile, tolerance, efficacy)
-    if decision["status"] == "HOLD":
-        st.error(decision["headline"])
-    elif decision["status"] == "MAINTAIN":
-        st.success(decision["headline"])
-    else:
-        st.info(decision["headline"])
-    st.write(decision["explanation"])
-    if decision.get("primary"):
-        p = product_by_id(decision["primary"])
-        st.markdown(f"### Primary match · {p['name']}")
-        st.write(f"**{p['ingredient_note']}**")
-        st.write(decision.get("reason", p["role"]))
-        st.caption(p["caution"])
-        st.link_button("View official product information", p["url"])
-    if decision.get("alternative"):
-        alt = product_by_id(decision["alternative"])
-        st.markdown(f"### Alternative for review · {alt['name']}")
-        st.write(alt["ingredient_note"])
-        st.caption(decision.get("alternative_reason", "仅供讨论是否替换，不是自动加用建议。"))
-        st.link_button("View alternative product information", alt["url"])
-    for warning in decision.get("warnings", []):
-        st.warning(warning)
-
-    st.divider()
-    st.subheader("Original five-product catalogue / 原来的五款产品")
-    st.caption("推荐范围固定为以下五款。具体配方、浓度、销售范围和使用说明以当地包装及官方页面为准。")
-    for p in PRODUCTS:
-        with st.expander(p["name"]):
-            st.write(f"**Type:** {p['type']}")
-            st.write(f"**Key ingredient:** {p['ingredient_note']}")
-            st.write(p["role"])
-            st.caption(p["caution"])
-            st.link_button("Official information", p["url"], key=f"product_link_{p['id']}")
-
-    st.divider()
-    st.subheader("Similar Skin Journeys · Similarity evidence")
-    cases = load_cases()
-    matches = find_similar_cases(cases, profile, tolerance.get("level", "LOW"), efficacy.get("plateau_label", "数据不足"))
-    for case in matches[:2]:
-        st.markdown(f"**{case['title']}**")
-        st.write(case["summary"])
-        st.write(f"**Key lesson:** {case['lesson']}")
-    st.caption("案例库为虚构演示案例，不是欧莱雅内部数据库、真实客户档案或临床成功率。")
-
-
-elif page.startswith("05"):
-    st.header("05 · Longitudinal Dashboard")
-    render_sensor_panel(
-        "Your personal skin timeline",
-        "每次照片和 Skin Sensor Pro 概念扫描都会进入同一条时间线。选择两个日期，查看皮肤状态、3D 曲面和症状变化。",
-        latest_scan,
-    )
-    photos = get_photos(profile_id)
-    scans = get_scans(profile_id)
-    feedbacks = get_feedback(profile_id)
-    all_dates = sorted({p["photo_date"] for p in photos} | {s["scan_date"] for s in scans} | {r["date"] for r in feedbacks})
-    if all_dates:
-        c1, c2 = st.columns(2)
-        with c1:
-            earlier = st.selectbox("Baseline date / 基准日期", all_dates, index=0)
-        with c2:
-            later = st.selectbox("Comparison date / 对比日期", all_dates, index=len(all_dates)-1)
-        p1, p2 = get_photos_for_date(profile_id, earlier), get_photos_for_date(profile_id, later)
-        s1, s2 = get_scan_for_date(profile_id, earlier), get_scan_for_date(profile_id, later)
-        left, right = st.columns(2)
-        with left:
-            st.subheader(f"Baseline · {earlier}")
-            if p1:
-                front = next((p for p in p1 if p["angle"] == "front"), p1[0])
-                if Path(front["stored_path"]).exists():
-                    st.image(front["stored_path"], use_container_width=True)
-            if s1:
-                st.plotly_chart(make_3d_face_figure(s1), use_container_width=True, key=f"compare_face_{s1['scan_id']}")
-        with right:
-            st.subheader(f"Latest · {later}")
-            if p2:
-                front = next((p for p in p2 if p["angle"] == "front"), p2[0])
-                if Path(front["stored_path"]).exists():
-                    st.image(front["stored_path"], use_container_width=True)
-            if s2:
-                st.plotly_chart(make_3d_face_figure(s2), use_container_width=True, key=f"compare_face_{s2['scan_id']}")
-        if s1 and s2:
-            r1, r2 = s1["readings"], s2["readings"]
-            compare_rows = []
-            for key, label, unit in [
-                ("hydration_pct", "Hydration", "%"), ("surface_ph", "Surface pH", ""),
-                ("texture_index", "Texture index", "/100"), ("sebum_index", "Sebum index", "/100"),
-                ("temperature_c", "Surface temperature", "°C"), ("redness_index", "Redness index", "/100"),
-            ]:
-                compare_rows.append({
-                    "Metric": label, earlier: r1.get(key), later: r2.get(key),
-                    "Change": round(float(r2.get(key, 0)) - float(r1.get(key, 0)), 2), "Unit": unit,
-                })
-            st.subheader("Sensor comparison")
-            st.dataframe(pd.DataFrame(compare_rows), use_container_width=True, hide_index=True)
-    else:
-        st.info("尚无历史数据。先在 Profile 页面批量上传照片，再在 Skin Sensor Pro 页面生成扫描。")
-
-    if scans:
-        trend = predict_sensor_trend(scans)
-        st.subheader("Predictive skin signals · 趋势预测")
-        if trend["status"] == "READY":
-            st.caption("基于至少三次模拟扫描的简单线性趋势外推，不是经过验证的机器学习预测或医学预警。")
-            st.dataframe(pd.DataFrame(trend["forecast"]), use_container_width=True, hide_index=True)
-            for alert in trend.get("alerts", []):
-                st.warning(alert)
-            if not trend.get("alerts"):
-                st.success("当前样本趋势未触发演示规则中的明显提醒。")
-        else:
-            st.info("至少需要三个不同日期的 Skin Sensor Pro 扫描记录，才能展示趋势外推。")
-
-    st.divider()
-    st.subheader("Export or delete your data")
-    payload = export_user_data(profile_id)
-    st.download_button(
-        "Download my profile data (JSON)",
-        data=json.dumps(payload, ensure_ascii=False, indent=2).encode("utf-8"),
-        file_name="skinmatch_profile_export.json",
-        mime="application/json",
-    )
-    confirm_delete = st.checkbox("I understand this permanently deletes my profile, photos and records.")
-    if st.button("Delete all my SkinMatch data", disabled=not confirm_delete):
-        delete_user_data(profile_id, upload_dir=UPLOAD_DIR)
-        try:
-            del st.query_params["profile"]
-        except Exception:
-            st.query_params.clear()
-        st.success("本演示档案数据已删除。")
-        st.rerun()
-
-
-elif page.startswith("06"):
-    st.header("06 · Similar Skin Journeys")
-    render_sensor_panel(
-        "Case-based learning",
-        "Skin Sensor Pro 的多维数据帮助系统寻找相似皮肤变化路径，而不是只根据一张自拍推荐产品。",
-        latest_scan,
-    )
-    st.write("案例匹配参考肤质、痤疮表现、耐受性信号和平台期状态。这里展示的是用于演示算法逻辑的合成案例。")
-    cases = load_cases()
-    tolerance_level = latest_assessment["result"]["level"] if latest_assessment else "LOW"
-    efficacy = calculate_efficacy(get_feedback(profile_id), int(profile.get("baseline_count", 0)))
-    matches = find_similar_cases(cases, profile, tolerance_level, efficacy["plateau_label"])
-    for case in matches:
-        with st.container(border=True):
-            st.markdown(f"**{case['title']}**")
-            st.caption(f"{case['case_type']} · {case['skin_type']} · {case['acne_pattern']}")
-            st.write(case["summary"])
-            st.write(f"**Sensor pattern:** {case['sensor_summary']}")
-            st.write(f"**Decision path:** {case['decision_path']}")
-            st.write(f"**Key lesson:** {case['lesson']}")
-    st.warning("案例均为虚构演示数据，不代表欧莱雅内部成功案例、真实用户结果或临床证据。")
-
-st.divider()
+pro = p["pro"]
+photos = db.get_photos(uid)
+days = {
+    r["photo_date"]: r
+    for r in photos
+    if r["angle"] == "front" and "red" in r["analysis"]
+}
+pages = {"add": "拍照 / Capture", "report": "报告 / Report"}
+if pro:
+    pages["scan"] = "脸模 / 3D"
+pages.update(care="建议 / Care", history="记录 / History")
+page = s.get("page", "add")
+if page not in pages:
+    page = "add"
 st.caption(
-    "SkinMatch AI 5.0 is an independent concept prototype. It is not an official L’Oréal product, "
-    "medical device, diagnostic service or prescription system. Skin Sensor Pro readings and 3D views are simulated."
+    ("专业演示 / Pro demo" if pro else "照片模式 / Photos only")
+    + "  ·  商赛原型，非诊断 / Prototype, not diagnostic"
 )
+with st.expander("个人档案 / Profile · " + user["nickname"]):
+    st.warning(
+        "仅供演示。服务器存储可能重置，请勿上传敏感照片。 / Demo storage may reset. Avoid sensitive images."
+    )
+    if st.button("更改模式 / Change mode"):
+        go("mode")
+    payload = db.export_user_data(uid)
+    if not pro:
+        payload.pop("scans", None)
+    st.download_button(
+        "导出档案 / Export records",
+        json.dumps(payload, ensure_ascii=False, indent=2),
+        "skinmatch.json",
+    )
+    if st.button("退出 / Sign out"):
+        logout()
+    if st.checkbox("确认永久删除本档案及照片 / Confirm permanent deletion"):
+        if st.button("永久删除 / Delete permanently"):
+            db.delete_user_data(uid)
+            logout()
+cols = st.columns(len(pages))
+for col, (key, label) in zip(cols, pages.items()):
+    if col.button(
+        label,
+        key="nav" + key,
+        type="primary" if key == page else "secondary",
+        width="stretch",
+    ):
+        go(key)
+if page == "add":
+    heading("记录今天的肌肤", "Check in")
+    st.caption(
+        "同一光线、距离和角度，素颜正视镜头。 / Keep lighting and distance consistent. Face forward without filters or makeup."
+    )
+    src = st.radio(
+        "照片来源 / Source", ["上传照片 / Upload", "拍一张 / Camera"], horizontal=True
+    )
+    if src.startswith("拍"):
+        shot = st.camera_input("拍摄正脸 / Take a front photo")
+        files = [shot] if shot else []
+    else:
+        files = st.file_uploader(
+            "单张、三角度或多日照片 / Single, three angles or multiple dates",
+            ["png", "jpg", "jpeg", "webp"],
+            accept_multiple_files=True,
+        )
+    if len(files) > 30:
+        st.warning("每批最多 30 张 / Up to 30 per batch")
+        st.stop()
+    meta = []
+    angles = ["正面 / Front", "左侧 / Left", "右侧 / Right"]
+    for i, file in enumerate(files):
+        match = re.search(r"(20\d\d)[-_]?(\d\d)[-_]?(\d\d)", file.name)
+        try:
+            day = date(*map(int, match.groups())) if match else date.today()
+        except ValueError:
+            day = date.today()
+        k = str(file.file_id)
+        side = (
+            1
+            if re.search("left|左", file.name, re.I)
+            else 2 if re.search("right|右", file.name, re.I) else 0
+        )
+        st.text(file.name)
+        a, b = st.columns(2)
+        dt = a.date_input("拍摄日期 / Date", day, max_value=date.today(), key="dt" + k)
+        angle = b.selectbox("角度 / View", angles, index=side, key="ang" + k)
+        meta.append((file, str(dt), ["front", "left", "right"][angles.index(angle)]))
+    if len(files) == 1 and meta[0][2] == "front":
+        try:
+            if files[0].size <= 12000000:
+                _, quick = analyze(files[0].getvalue())
+                st.success(
+                    f"即时预览 / Preview · 泛红 / Redness {quick['red']}/100 · 疑似痘点 / Possible spots {quick['spots']}"
+                )
+        except Exception:
+            st.warning("请检查光线、角度和清晰度 / Check lighting, pose and focus")
+    st.caption(
+        "每天取最后存入的有效正面照比较，侧面照只归档。 / Last valid front image per day for comparison. Side views are archived only."
+    )
+    opts = CURRENT_USE_PRODUCTS + ["其他 / Other"]
+    used = st.multiselect(
+        "正在使用 / Current products",
+        opts,
+        default=[q for q in p.get("current_products", []) if q in opts],
+        format_func=lambda q: (
+            CN[opts.index(q)] + " · " + q if q in CURRENT_USE_PRODUCTS else q
+        ),
+    )
+    other = (
+        st.text_input("其他产品 / Other product", p.get("other_product", ""))
+        if opts[-1] in used
+        else ""
+    )
+    sting = st.multiselect("明显刺痛部位（可选） / Stinging areas (optional)", ZONES)
+    urgent = st.checkbox(
+        "明显肿胀、水疱或剧痛 / Marked swelling, blisters or severe pain"
+    )
+    if urgent:
+        st.error(
+            "请及时就医。呼吸困难或喉咙紧缩请立即联系急救。 / Seek prompt care. Call emergency services for breathing difficulty or throat tightness."
+        )
+    consent = st.checkbox(
+        "同意将演示照片和记录存到服务器 / Save demo photos and records on the server"
+    )
+    if not consent:
+        st.caption("勾选存档同意后即可继续 / Allow storage to continue.")
+    if st.button(
+        "保存并查看分析 / Save & view results",
+        type="primary",
+        disabled=not (consent and files),
+        width="stretch",
+    ):
+        p.update(current_products=used, other_product=other)
+        db.update_user_profile(uid, p)
+        errors = []
+        saved = []
+        dupes = 0
+        with st.spinner("正在分析 / Analysing…"):
+            for file, dt, angle in meta:
+                try:
+                    if file.size > 12000000:
+                        raise ValueError("超过 12 MB / Over 12 MB")
+                    raw, result = analyze(file.getvalue(), angle == "front")
+                except Exception as e:
+                    errors.append(
+                        file.name
+                        + " · "
+                        + (
+                            str(e)
+                            if type(e) == ValueError and "/" in str(e)
+                            else "无法读取，请重拍 / Cannot read, retake"
+                        )
+                    )
+                    continue
+                r = db.save_photo(uid, raw, "photo.jpg", dt, angle, result)
+                dupes += int(r["duplicate"])
+                if angle == "front":
+                    saved.append(dt)
+            if saved:
+                db.save_feedback(
+                    uid,
+                    max(saved),
+                    dict(sting=sting, urgent=urgent, used=used, other=other),
+                )
+        s.notes = errors + [
+            f"已存入 / Saved {len(meta)-len(errors)-dupes} · 重复 / Duplicates {dupes}"
+        ]
+        if saved:
+            s.target = max(saved)
+            go("report")
+        go("history")
+    st.stop()
+for note in s.pop("notes", []):
+    st.info(note)
+if page == "history":
+    heading("照片时间线", "Photo history")
+    if days:
+        df = pd.DataFrame(
+            [
+                {
+                    "日期 / Date": d,
+                    "泛红 / Redness": r["analysis"]["red"],
+                    "疑似痘点 / Spots": r["analysis"]["spots"],
+                }
+                for d, r in days.items()
+            ]
+        )
+        st.dataframe(df, hide_index=True, width="stretch")
+        for field in df.columns[1:]:
+            st.caption(field)
+            st.line_chart(
+                df.set_index(df.columns[0])[[field]], height=165, color="#8B2635"
+            )
+    for r in reversed(photos):
+        angle = {
+            "front": "正面 / Front",
+            "left": "左侧 / Left",
+            "right": "右侧 / Right",
+        }.get(r["angle"], "其他 / Other")
+        with st.expander(r["photo_date"] + " · " + angle + " #" + str(r["photo_id"])):
+            if Path(r["stored_path"]).is_file():
+                st.image(r["stored_path"], width=260)
+            if "red" not in r["analysis"]:
+                st.caption(
+                    "旧版照片，请重新拍摄以建立新版基线。 / Legacy image. Retake for a new baseline."
+                )
+    nextstep("新增记录 / New entry", "add")
+    st.stop()
+if not days:
+    st.info("需要一张有效正面照 / A valid front photo is needed")
+    nextstep("去拍照 / Add a photo", "add")
+    st.stop()
+dates = list(days)
+target = s.get("target", dates[-1])
+end = st.selectbox(
+    "报告日期 / Report date",
+    dates,
+    index=dates.index(target) if target in dates else len(dates) - 1,
+)
+s.target = end
+earlier = [d for d in dates if d < end]
+start = st.selectbox("对比日期 / Compare with", earlier) if earlier else end
+first, last = days[start], days[end]
+a, b = first["analysis"], last["analysis"]
+status, delta, level, rate, slow = compare(first, last, days.values())
+fb = next((q for q in db.get_feedback(uid) if q["date"] == end), {})
+urgent = fb.get("urgent", False)
+sting = fb.get("sting", [])
+used = fb.get("used", p.get("current_products", []))
+if urgent:
+    st.error(
+        "请及时就医。呼吸困难请立即呼叫急救。 / Seek prompt care. Call emergency services for breathing difficulty."
+    )
+if status != "ok":
+    st.info(
+        dict(
+            single="已建立基线，再上传另一天的正面照即可比较。 / Baseline set. Add another day to compare.",
+            light="光线、色调或距离差异过大，暂不分级。 / Lighting, colour or distance differs. Retake for comparison.",
+            repeat="同一照片无法比较 / Identical images cannot show change",
+        )[status]
+    )
+labels = ["未触发 / Below threshold", "轻度 / Mild", "中度 / Moderate", "高度 / High"]
+if page == "report":
+    heading("照片分析", "Photo analysis")
+    c1, c2 = st.columns(2)
+    c1.metric("泛红指数 / Redness", f"{b['red']:.1f}/100")
+    c2.metric("疑似痘点 / Spots", b["spots"])
+    pair = [first, last] if earlier else [last]
+    for c, r in zip(st.columns(len(pair)), pair):
+        if Path(r["stored_path"]).is_file():
+            c.image(
+                preview(r["stored_path"], r["analysis"]),
+                caption=r["photo_date"],
+                width="stretch",
+            )
+    st.caption(
+        "绿圈为疑似红色痘点，可能包含痘印或其他斑点，也会漏检。 / Circles mark possible inflamed spots. Marks may be included and lesions missed."
+    )
+    table = []
+    for i, name in enumerate(ZONES + ["总体 / Overall"]):
+        rr, nn = (b["zones"][i], b["counts"][i]) if i < 5 else (b["red"], b["spots"])
+        old, n = (a["zones"][i], a["counts"][i]) if i < 5 else (a["red"], a["spots"])
+        table.append(
+            [
+                name,
+                old if earlier else "—",
+                rr,
+                f"{rr-old:+.1f}" if level is not None else "—",
+                n if earlier else "—",
+                nn,
+                f"{nn-n:+d}" if level is not None else "—",
+            ]
+        )
+    st.dataframe(
+        pd.DataFrame(
+            table,
+            columns=[
+                "区域 / Zone",
+                "原泛红 / Prior",
+                "泛红 / Now",
+                "差值 / Δ R",
+                "原痘点 / Prior N",
+                "痘点 / Now N",
+                "差值 / Δ N",
+            ],
+        ).astype(str),
+        hide_index=True,
+        width="stretch",
+    )
+    top = ZONES[b["zones"].index(max(b["zones"]))]
+    st.write("泛红最高区域 / Highest redness · " + top)
+    if level is not None:
+        elevated = sum(y - x >= 5 for x, y in zip(a["zones"], b["zones"]))
+        st.write(
+            [
+                "无明显区域上升 / No marked regional increase",
+                "局部上升 / Local increase",
+                "多区上升 / Widespread increase",
+            ][0 if not elevated else 1 if elevated < 3 else 2]
+        )
+    heading("3A 耐受提醒", "Tolerability")
+    st.write(
+        labels[level] + f" · {delta:+.1f}"
+        if level is not None
+        else "待比较 / Pending comparison"
+    )
+    if sting:
+        st.warning("已报告刺痛 / Reported stinging · " + ", ".join(sting))
+    heading("3B 祛痘变化", "Blemish trend")
+    st.write(
+        f"疑似痘点减少率 / Estimated reduction · {rate:.1f}%"
+        if rate is not None
+        else "暂无可算的减少率 / No valid reduction rate"
+    )
+    if level == 3:
+        st.error(
+            "高度提醒，请复核刺激症状，明显或持续不适请及时就医。 / High alert. Check for irritation and seek care for significant or persistent symptoms."
+        )
+    if slow:
+        st.warning("改善有限，请复核护理方案 / Limited change. Review your routine.")
+    if slow and level:
+        st.warning(
+            "泛红增加且痘点改善有限，请优先评估刺激。 / Redness rose with limited improvement. Review irritation first."
+        )
+    with st.expander("如何判断？ / How it works"):
+        st.write(
+            "泛红指数来自五区照片颜色。相对所选基线增加 5 / 15 / 25 分时触发轻 / 中 / 高提醒。至少 56 天、3 张不同日期可比照片、起始 ≥5 个疑似痘点且减少不足 20% 才提醒改善有限。"
+        )
+        st.write(
+            "Five-zone colour index. Increases of 5 / 15 / 25 points trigger mild / moderate / high alerts. Limited change requires 56+ days, 3 distinct comparable dates, 5+ initial spots and under 20% reduction."
+        )
+        st.caption(
+            "演示阈值未经临床验证。光线和肤色会影响估算，不能判断屏障损伤或耐药。 / Unvalidated demo rules. Lighting and skin tone affect estimates. Cannot establish barrier damage or drug resistance."
+        )
+    nextstep(
+        "查看脸模 / View 3D face" if pro else "查看建议 / View care",
+        "scan" if pro else "care",
+    )
+elif page == "scan" and pro:
+    from skinmatch.sensor import figure
+
+    heading("分区脸模", "Skin Sensor Pro")
+    st.caption(
+        "拖动旋转。标准脸模上的颜色来自照片五区估算，越红表示指数越高。 / Drag to rotate. Deeper red shows higher photo estimates on a standard mesh."
+    )
+    st.plotly_chart(
+        figure(b["zones"]),
+        width="stretch",
+        config={"displayModeBar": False, "scrollZoom": False},
+    )
+    st.caption("标准脸模，非个人三维重建 / Generic mesh, not a personal reconstruction")
+    st.write("**设备模拟 / Device simulation**")
+    st.info(
+        "以下为固定示例，无硬件连接，不参与个人分析。 / Fixed examples only. No connected device. Excluded from assessment."
+    )
+    values = {
+        "水分 / Hydration": "53%",
+        "表面酸碱度 / pH": "4.83",
+        "纹理 / Texture": "53/100",
+        "油脂 / Sebum": "39/100",
+    }
+    for i, (k, v) in enumerate(values.items()):
+        if i % 2 == 0:
+            cols = st.columns(2)
+        cols[i % 2].metric(k, v)
+    nextstep("查看护理建议 / View care", "care")
+elif page == "care":
+    heading("护理建议", "Care plan")
+    st.caption(
+        "按所选日期的记录生成，不能代替诊疗。 / Based on the selected date. Not medical advice."
+    )
+    if used:
+        st.text(
+            "已记录 / Recorded · "
+            + ", ".join(
+                (
+                    CN[CURRENT_USE_PRODUCTS.index(x)] + " · " + x
+                    if x in CURRENT_USE_PRODUCTS
+                    else x
+                )
+                for x in used
+            )
+        )
+    if fb.get("other"):
+        st.text("其他 / Other · " + fb["other"])
+    if level is not None:
+        st.write("泛红提醒 / Redness alert · " + labels[level] + f" ({delta:+.1f})")
+    if slow:
+        st.info(
+            "改善有限并不等于耐药。请复核使用时间和规律性，勿自行加量。 / Limited change does not establish resistance. Review timing and consistency. Do not increase medication on your own."
+        )
+    choice = None
+    if not urgent and level in (0, None) and status in ("ok", "single") and not sting:
+        concern = st.selectbox(
+            "想了解哪类护理？ / Care interest",
+            [
+                "当前护理 / Current routine",
+                "痘印护理 / Post-acne marks",
+                "了解阿达帕林 / Learn about adapalene",
+            ],
+        )
+    else:
+        concern = ""
+    if urgent or level == 3:
+        st.error(
+            "暂停产品推荐。若明显不适或持续加重，请及时就医。 / Product suggestions paused. Seek care for significant or worsening symptoms."
+        )
+    elif sting:
+        st.warning(
+            "已记录刺痛，先核对刺激来源，持续不适请咨询专业人员。 / Stinging reported. Review potential triggers and seek advice if persistent."
+        )
+    elif level == 2:
+        choice = 6
+        st.write(
+            "若目前使用 CeraVe Acne Control Cleanser，可考虑改用温和保湿洁面。 / If using CeraVe Acne Control Cleanser, consider a gentler hydrating cleanser."
+            if CURRENT_USE_PRODUCTS[0] in used
+            else "可了解温和洁面选项。 / Explore gentle cleansing."
+        )
+    elif level == 1:
+        choice = 5
+        st.write(
+            "关注保湿，查看夜间护理选项。 / Focus on moisturising. Explore evening care."
+        )
+    elif level is None and status != "single":
+        st.write("请先补拍可比照片。 / Retake a comparable photo first.")
+    elif slow or len(used) > 1 or fb.get("other") or "其他 / Other" in used:
+        st.write(
+            "先核对产品成分和使用记录，不自动叠加活性成分。 / Review ingredients and use history before combining products."
+        )
+    elif concern.startswith("痘印"):
+        choice = 4
+        st.write("痘印护理资料，仅供了解。 / Information on post-acne marks.")
+    elif concern.startswith("了解"):
+        choice = 3
+        st.warning(
+            "仅供查阅药品说明。使用前请咨询专业人员，备孕或孕期避免使用。 / Label information only. Consult a clinician first. Avoid during pregnancy or when planning pregnancy."
+        )
+    elif used and used[0] in CURRENT_USE_PRODUCTS:
+        choice = CURRENT_USE_PRODUCTS.index(used[0])
+        st.write(
+            "查看当前产品的官方使用说明。 / Review the label for your current product."
+        )
+    else:
+        choice = 6
+        st.write(
+            "可了解基础清洁，单张照片不足以判断耐受性。 / Explore basic cleansing. One photo cannot establish tolerance."
+        )
+    if choice is not None:
+        item = PRODUCTS[choice]
+        with st.container(border=True):
+            st.write("**" + CN[choice] + " · " + item["name"] + "**")
+            st.link_button(
+                "官方产品信息 / Official product details",
+                item["url"],
+                width="stretch",
+            )
+        st.caption(
+            "请核对本地包装。不要据此自行调整处方。 / Check local labelling. Do not change prescriptions based on this report."
+        )
+    nextstep("查看历史 / View history", "history")
