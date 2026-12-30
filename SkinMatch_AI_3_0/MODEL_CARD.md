@@ -1,58 +1,41 @@
-# Model Card — SkinMatch AI 4.1
-
-## System purpose
-A bilingual innovation prototype demonstrating photo-based acne appearance tracking, tolerance screening and conservative product matching.
+# Model Card — SkinMatch AI 5.0
 
 ## Intended use
-- Demonstrate a product workflow for an acne-focused skincare prototype.
-- Compare the same user's ordinary photos over time under similar conditions.
-- Explain how tolerance signals can take priority over efficacy-driven product changes.
-- Demonstrate a fixed five-product recommendation whitelist.
+A student innovation prototype demonstrating longitudinal acne-focused skincare tracking, tolerance-first product matching, a conceptual Skin Sensor Pro interface and synthetic case matching.
 
 ## Not intended for
-- Diagnosis or classification of acne or other skin disease.
-- Confirming papules, pustules, comedones, infection, rosacea, dermatitis or barrier damage.
-- Proving medication efficacy, drug resistance or treatment failure.
-- Prescribing, changing dose, or automatically combining active ingredients.
-- Emergency triage or replacement of professional medical advice.
+- Medical diagnosis or treatment.
+- Prescription, dose escalation or medication substitution.
+- Confirming drug resistance or skin-barrier damage.
+- Real sensor measurement.
+- Clinical efficacy claims or product endorsement.
 
-## Inputs
-- One front-facing photo at baseline and optional follow-up photos.
-- Current product selection from three defined products.
-- Optional free-text current product/ingredient input.
-- One initial stinging response.
-- Optional approximate duration of current product use.
+## Components
+1. OpenCV/Pillow image quality and experimental color/spot-candidate heuristics.
+2. Rule-based tolerance assessment from user-reported symptoms; simulated sensor flags are secondary context.
+3. User-confirmed acne lesion-count time series and rule-based plateau detection.
+4. Fixed five-product catalogue with conservative matching rules.
+5. Deterministic simulated Skin Sensor Pro readings and a stylized Plotly 3D surface.
+6. Synthetic case-study library and simple profile similarity scoring.
+7. SQLite profile, photo, scan, feedback and assessment storage.
 
-## Outputs
-- Photo-quality indicators.
-- Heuristic visible acne-like spot candidate count, red candidate count and dark candidate count.
-- Heuristic visible redness index and pattern (for tolerance screening only).
-- Tolerance risk category.
-- Trend label: baseline, improving, stable, worsening, possible plateau, or insufficient data.
-- At most one alternative from the five-product catalogue, subject to conservative safety gates.
+## Limitations
+- Image heuristics are not trained or clinically validated and can confuse acne-like candidates with freckles, pores, shadows, hair, makeup and camera noise.
+- Face-region boxes are approximate, not anatomical landmarks.
+- Skin Sensor Pro values are simulated, not measured.
+- The 3D face is not reconstructed from the uploaded photograph.
+- Predictive trends are simple extrapolations, not validated machine learning.
+- Case studies are fictional demo scenarios, not real L’Oréal internal data or customer outcomes.
+- Nickname-only profiles are not secure authentication.
+- Local SQLite/file storage is not a production multi-user storage system.
 
-## Methods
-- OpenCV Haar cascade for approximate frontal-face detection.
-- OpenCV/NumPy colour, local-contrast and connected-component heuristics for visible spot candidates.
-- Lab/YCrCb colour heuristics for a relative redness index.
-- Rule-based tolerance and product matching.
-- No neural network, trained lesion detector or clinical dataset is included.
+## Safety approach
+- Tolerance signals take priority over efficacy.
+- High/urgent risk blocks new active-product recommendations.
+- Moderate risk holds new active ingredients.
+- The system never automatically increases dosage or layers multiple active ingredients.
+- A plateau is not labelled as drug resistance.
+- Severe or persistent symptoms require professional assessment.
 
-## Key assumptions
-- Follow-up photos are taken by the same user under broadly comparable lighting, distance, angle and camera conditions.
-- The user accurately reports current products and stinging.
-- Ingredient text supplied for `Other` is accurate enough to detect common active ingredients; unknown inputs are treated conservatively.
-
-## Limitations and risks
-- Candidate counts may include freckles, pores, shadows, hair, makeup, skin texture and image noise.
-- The algorithm may miss subtle lesions and may perform differently across skin tones, lighting and devices.
-- A selfie cannot establish treatment adherence, duration of use, diagnosis or cause of redness.
-- The eight-week adequacy threshold is a prototype rule, not a universal medical standard.
-- A no-response trend does not imply pharmacological tolerance or resistance.
-- Product formulations and regulatory status vary by market.
-
-## Human oversight
-The system does not prescribe or adjust dosage. Any proposed alternative is a discussion candidate only. Persistent/worsening acne, painful lesions, scarring, significant irritation or severe symptoms require professional assessment.
-
-## Privacy
-The demo does not include authentication or secure long-term per-user storage. Real-user deployment requires consent, data minimization, secure storage, retention/deletion policies and access controls.
+## Data handling
+Photos and records are stored on the app server in a local SQLite database and uploads folder. The app includes JSON export and profile deletion. This is not encrypted production storage. Do not use real sensitive images in a public demo.

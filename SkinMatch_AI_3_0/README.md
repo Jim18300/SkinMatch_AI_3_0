@@ -1,76 +1,69 @@
-# SkinMatch AI 4.1 — Bilingual Acne Efficacy & Tolerance Prototype
+# SkinMatch AI 5.0 — Skin Sensor Pro Edition
 
-**From photo-based acne tracking to adaptive product matching.**  
-从照片追踪痤疮变化，到结合耐受性进行动态产品匹配。
+**From photo-based acne tracking to a personal, multi-dimensional skin timeline.**  
+从照片追踪痤疮，到结合 Skin Sensor Pro 概念设备的长期皮肤档案。
 
-> This is an independent innovation prototype inspired by premium beauty digital experiences. It is not an official L'Oréal product, medical device, diagnostic service or prescription system.
+> Independent student innovation prototype. Not an official L’Oréal product, medical device, diagnostic service, prescription system, or connection to L’Oréal internal databases.
 
-## 1. What's new in 4.1 / 本次升级
+## 1. What's included
 
-- **Corrected Step 3B:** efficacy now tracks visible acne-spot candidates (total, red/inflammatory-looking and dark/comedone-like candidates), not redness. 泛红只用于 3A 耐受性；3B 专门追踪痤疮外观变化。
-- **One-photo onboarding:** one front-facing selfie, the original three current-use acne products, an `Other` free-text field, and one stinging question. 用户只需上传一张正面照、选择当前产品并回答刺痛问题。
-- **Separated product roles:** three original products are input choices; all five recommendation products are kept in one fixed catalogue. `Other` is used for ingredient screening only and is never recommended.
-- **Adaptive matching:** when a sufficiently long observation period shows little improvement or worsening, the demo may show one alternative from the five-product catalogue. It does not automatically increase dosage or layer multiple acne actives.
-- **Tolerance first:** visible redness, reported stinging, known active ingredients and unknown product ingredients can block automatic addition of another active.
-- **Photo-only follow-up:** users upload a new photo; the app reuses the original product and stinging context instead of asking users to complete a repeated subjective questionnaire.
-- **L'Oréal-inspired visual language:** white/black editorial layout, red accent, clean sans-serif typography, product packshots, and direct `SHOP NOW` links. No official logo is used.
+- Nickname-only profile; no email, phone, social login or third-party account.
+- Batch multi-day photo archive. Dates and angles are inferred from filenames and editable before saving.
+- SQLite profile, photo, sensor scan, feedback and assessment storage.
+- Skin Sensor Pro interface in every workflow step.
+- Spherical multi-sensor concept, simulated sensor readings, five facial zones and a stylized interactive 3D face surface.
+- 3A Tolerance Monitoring and 3B Acne Efficacy Tracking.
+- Adaptive Product Matching using the original fixed five-product catalogue.
+- Similar Skin Journeys synthetic case library.
+- Simple 7-day trend extrapolation after at least three sensor scans.
+- JSON data export and profile deletion.
 
-## 2. Workflow / 流程
+## 2. Workflow
 
-1. **User Input / 用户输入** — one selfie; select one or more of the original three current acne products; optionally enter another product; report stinging.
-2. **Image Analysis / 图像分析** — estimate visible acne-like spot candidates and facial distribution; separately estimate a visible redness index.
-3A. **Tolerance Monitoring / 耐受性** — redness pattern + stinging + current active-product exposure.
-3B. **Acne Efficacy / 痤疮疗效** — compare visible spot-candidate counts over time; identify possible improvement, worsening or plateau.
-4. **Product Matching / 产品匹配** — combine 3A and 3B; recommend only from the fixed five-product catalogue.
-5. **Continuous Monitoring / 持续监测** — upload another photo; update acne and tolerance trends without a repeated questionnaire.
+1. **Profile & Photo Archive** — create a nickname, set skin type/acne pattern/current product use, upload multiple dates of photos, edit dates/angles and archive.
+2. **Skin Sensor Pro Scan** — choose a date, run a simulated spherical-device scan, review hydration, surface pH, texture, sebum, temperature, redness and a 3D surface concept.
+3A. **Tolerance Monitoring** — combine self-reported redness, dryness, stinging, peeling and itching with supplementary sensor flags.
+3B. **Acne Efficacy Tracking** — save user-confirmed lesion counts, compare the time series and flag a possible plateau only when enough records exist.
+4. **Adaptive Product Matching** — combine tolerance, efficacy, current products and skin profile to show one candidate or hold a recommendation.
+5. **Longitudinal Dashboard** — compare dates, view photos and sensor scans, review trend estimates, export or delete data.
+6. **Similar Skin Journeys** — compare the user's profile with synthetic case examples.
 
-## 3. Product roles / 产品分工
+Every step contains a contextual Skin Sensor Pro panel. The full device interface is in Step 2.
 
-### Step 1: current-use input choices (3 products)
+## 3. Original five-product catalogue
 
-1. CeraVe Acne Control Cleanser — 2% salicylic acid.
-2. CeraVe Acne Control Gel — 2% salicylic acid; also contains glycolic and lactic acids.
-3. CeraVe Acne Foaming Cream Cleanser — 4% benzoyl peroxide.
+1. CeraVe Acne Control Cleanser — commonly listed with 2% salicylic acid.
+2. CeraVe Acne Control Gel — 2% salicylic acid plus AHA ingredients in US product information.
+3. CeraVe Acne Foaming Cream Cleanser — commonly listed with 4% benzoyl peroxide.
+4. La Roche-Posay Effaclar Adapalene Gel 0.1%.
+5. La Roche-Posay Effaclar A.Z. Gel — azelaic-acid-based product; verify the local ingredient list.
 
-Users may also select `Other` and enter a product name/known active ingredients. The app detects common ingredient terms such as salicylic acid, benzoyl peroxide, adapalene, azelaic acid and AHAs. Unknown ingredients trigger a conservative hold rather than an automatic new active recommendation.
+The original three current-use input choices remain the first three CeraVe acne products. `Other product` is screening-only: if ingredients cannot be verified, the system conservatively holds new active recommendations.
 
-### Step 4: fixed recommendation catalogue (5 products)
+Formulas, concentrations, availability and regulatory status vary by country and may change. Check current local packaging and official product information.
 
-1. CeraVe Acne Control Cleanser — [official product page](https://www.cerave.com/skincare/cleansers/acne-salicylic-acid-cleanser)
-2. CeraVe Acne Control Gel — [official product page](https://www.cerave.com/skincare/acne/acne-control-gel)
-3. CeraVe Acne Foaming Cream Cleanser — [official product page](https://www.cerave.com/skincare/cleansers/acne-benzoyl-peroxide-cleanser)
-4. La Roche-Posay Effaclar Adapalene Gel 0.1% — [official product page](https://www.laroche-posay.us/our-products/face/acne-products/effaclar-adapalene-gel-0.1%25-topical-retinoid-for-acne-3606000527553.html)
-5. La Roche-Posay Effaclar A.Z. Gel — [official product page](https://www.laroche-posay.us/our-products/face/acne-products/effaclar-a.z.-gel-azelaic-acid-acne-treatment-3337875920735.html)
+## 4. Skin Sensor Pro — concept, not real hardware
 
-Product formulas, availability and regulatory status vary by country. Verify local packaging and official local labeling. Product images are hotlinked from brand or retail product-image sources for this prototype; product buttons link to official product pages.
+The spherical core is a design concept for a future home-use professional-style sensor. The interface illustrates possible channels: hydration-related signal, skin-surface pH, surface texture/unevenness, sebum-related signal, surface temperature, redness distribution and acne morphology candidate mapping.
 
-## 4. Decision logic / 决策逻辑
+**No physical sensor is connected. All readings are simulated demo values.** The 3D face is a stylized visualization, not a true reconstruction from the uploaded photograph. The prototype does not measure deeper skin layers, diagnose barrier damage, or prove product intolerance.
 
-- **Improving:** maintain the current recorded product; do not add an active merely to accelerate results.
-- **First photo / insufficient data:** establish a baseline; do not call it treatment failure.
-- **Stable but under the demo observation threshold:** continue tracking; no automatic escalation.
-- **Limited improvement / possible plateau after an adequate observation period:** if tolerance is low-risk and current actives are known, show one different-ingredient option from the five-product catalogue. A wash-off cleanser may lead to a possible leave-on add-on candidate; a leave-on active generally leads to a switch candidate. Both are for professional discussion, not automatic combination instructions.
-- **Worsening:** if the observation period is short, prompt early professional review; if sufficient and tolerance allows, show one possible alternative for review.
-- **High tolerance risk, stinging, multiple actives or unknown current ingredients:** hold new active recommendations.
+A real product would require validated sensing hardware, calibration, repeatability studies, skin-tone/age validation, clinical review, safety testing and regulatory assessment.
 
-The eight-week threshold is a prototype decision rule, not a universal clinical rule. It does not diagnose drug resistance. The system never advises users to increase dosage.
+## 5. Decision logic
 
-## 5. Technical implementation / 技术实现
+- Tolerance first: high or urgent signals block new active-product recommendations.
+- Moderate irritation signals hold new active products while the user reviews symptoms and product exposure.
+- Improving or insufficient data: maintain the current recorded plan and continue observation.
+- Possible plateau: inspect adherence, duration and product use before discussing one alternative.
+- Worsening: prioritize safety and professional review.
+- No automatic dose increase, no automatic layering of active ingredients, and no drug-resistance diagnosis.
 
-- Python + Streamlit: bilingual UI, step navigation, state management and product matching.
-- OpenCV + NumPy + Pillow: face detection, photo quality checks, heuristic redness index and visible spot-candidate detection.
-- Pandas: photo-tracking history and chart.
-- Rule engine: tolerance-first product matching, active-ingredient overlap checks and a fixed five-product recommendation whitelist.
+The 8-week review threshold is a prototype rule, not a universal clinical standard. A plateau does not equal drug resistance.
 
-### Important model limitation
+## 6. Run locally
 
-The current prototype uses classical computer-vision heuristics, not a trained deep-learning model. Red and dark spot candidates can be confused with freckles, pores, shadows, hair, makeup, camera noise or normal skin texture. It cannot reliably distinguish papules, pustules, blackheads, whiteheads, cysts or other medical lesion types. The visible redness index is not a clinical score. No result should be presented as a diagnosis or proof of treatment efficacy.
-
-A production-grade acne model would require consented, dermatologist-annotated, multi-skin-tone images; standardized photography; lesion-level labels; external validation; fairness analysis; and ongoing clinical/quality review.
-
-## 6. Run locally / 本地运行
-
-Recommended: Python 3.10 or 3.11.
+Recommended Python: 3.10 or 3.11.
 
 ```bash
 cd SkinMatch_AI_3_0
@@ -88,16 +81,23 @@ Run tests:
 pytest -q
 ```
 
-## 7. Deploy to Streamlit Community Cloud / 部署
+## 7. Deploy to Streamlit Community Cloud
 
-1. Unzip the package.
-2. Open the inner `SkinMatch_AI_3_0` folder.
-3. Upload the **contents** of that folder to the existing GitHub repository path `SkinMatch_AI_3_0`, replacing the old files.
-4. Keep the existing Main file path: `SkinMatch_AI_3_0/app.py`.
-5. Commit the changes. Streamlit should rebuild automatically; if needed, use Manage app → Reboot.
+The inner folder is named `SkinMatch_AI_3_0` to help preserve the current app path.
 
-Do not upload real user photos, personal data, API keys or secrets to GitHub.
+1. Unzip `SkinMatch_AI_5_0.zip`.
+2. Open `SkinMatch_AI_5_0/SkinMatch_AI_3_0/`.
+3. Replace the contents of the existing GitHub app folder with the contents of this inner folder.
+4. Keep the Streamlit main file path as `SkinMatch_AI_3_0/app.py` if that is the current configured path.
+5. Commit and push. Streamlit should rebuild automatically; if not, use Manage app → Reboot.
+6. Do not commit `data/skinmatch_v5.db`, uploaded photos, personal data or secrets.
 
-## 8. Privacy and safety before real-user testing
+## 8. Privacy and persistence limitations
 
-Uploaded photos are processed by the Streamlit server. This demo keeps follow-up metrics in the active Streamlit session; it does not provide secure per-user long-term storage. Before testing with real users, implement explicit consent, authentication, secure storage, retention/deletion controls, access control, privacy review and a clear escalation route for severe symptoms.
+This version uses local SQLite and local server-side photo storage. It is suitable for a controlled prototype/demo, not production use with real sensitive skin images.
+
+- Nickname-only profiles are **not secure authentication**. The profile token is carried in the URL. Anyone with a user's full profile URL may be able to access that profile. Do not share the full URL.
+- The app does not use external login or a third-party database.
+- Streamlit Community Cloud's local filesystem is not guaranteed permanent storage. Data may be lost when the app is rebuilt, restarted, moved or its instance changes. Persistent multi-user production storage requires a secure persistent database and proper authentication.
+- Before collecting real user photos, add explicit consent, encryption, access controls, retention/deletion policy, privacy review and secure authentication.
+- This demo is not a medical device, does not diagnose acne or skin disease, and does not prescribe medication.

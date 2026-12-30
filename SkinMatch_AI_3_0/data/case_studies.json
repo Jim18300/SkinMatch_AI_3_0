@@ -1,0 +1,54 @@
+[
+  {
+    "case_id": "journey_001",
+    "case_type": "Improvement journey",
+    "title": "Comedonal acne · gradual improvement",
+    "skin_type": "油性",
+    "acne_pattern": "黑头/闭口为主",
+    "tolerance_context": "LOW",
+    "plateau_context": false,
+    "summary": "虚构演示案例：一位油性肤质用户记录了多个时间点的闭口/黑头变化，症状反馈较稳定，皮损数量逐步下降。",
+    "sensor_summary": "模拟水分保持稳定、表面纹理指数缓慢下降、泛红信号没有明显上升。",
+    "decision_path": "保持单一方案记录 → 按固定时间点复拍 → 观察皮损数量与耐受性 → 不因早期改善而叠加活性成分。",
+    "lesson": "稳定记录比频繁更换产品更重要；单一趋势不能证明某产品对所有人有效。"
+  },
+  {
+    "case_id": "journey_002",
+    "case_type": "Tolerance warning journey",
+    "title": "Dryness and stinging during active use",
+    "skin_type": "干性",
+    "acne_pattern": "混合型",
+    "tolerance_context": "MODERATE",
+    "plateau_context": false,
+    "summary": "虚构演示案例：用户开始使用祛痘活性产品后，反馈干燥和刺痛逐渐增加。",
+    "sensor_summary": "模拟水分指数下降、泛红信号上升；这些指标只作为辅助观察。",
+    "decision_path": "耐受性优先 → 暂停新增活性产品 → 核对使用频率和成分叠加 → 症状持续时寻求专业评估。",
+    "lesson": "不能为了追求更快祛痘而忽略耐受性；不适信号优先于短期外观改善。"
+  },
+  {
+    "case_id": "journey_003",
+    "case_type": "Possible plateau journey",
+    "title": "Possible plateau · check adherence first",
+    "skin_type": "混合性",
+    "acne_pattern": "混合型",
+    "tolerance_context": "LOW",
+    "plateau_context": true,
+    "summary": "虚构演示案例：连续记录中皮损数量变化变小，但用户同时报告使用不规律，因此不能直接认定产品失效。",
+    "sensor_summary": "模拟纹理指数变化趋平，其他传感器指标没有提供明确解释。",
+    "decision_path": "识别可能平台期 → 检查依从性、使用方式和观察时长 → 完成更多记录 → 再讨论是否替代。",
+    "lesson": "平台期不等于耐药；先解释为什么没有改善，再决定是否需要更换产品。"
+  },
+  {
+    "case_id": "journey_004",
+    "case_type": "Post-acne marks journey",
+    "title": "Post-acne marks after active breakouts",
+    "skin_type": "中性",
+    "acne_pattern": "痘印/肤色不均为主",
+    "tolerance_context": "LOW",
+    "plateau_context": false,
+    "summary": "虚构演示案例：用户当前主要关注痘印和肤色不均，而不是持续增加祛痘活性产品。",
+    "sensor_summary": "模拟纹理和泛红信号被单独展示，避免把颜色变化直接当作炎症或痘痘数量。",
+    "decision_path": "区分活动性痤疮与痘印 → 结合耐受性 → 只展示一个候选方向 → 持续复核。",
+    "lesson": "先明确当前主要目标，再选择护理方向；不同问题不应被同一个分数替代。"
+  }
+]

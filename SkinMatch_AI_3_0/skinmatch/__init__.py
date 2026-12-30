@@ -1,1 +1,1 @@
-"""SkinMatch AI 4.1 prototype package."""
+"""SkinMatch AI 5.0 prototype package."""

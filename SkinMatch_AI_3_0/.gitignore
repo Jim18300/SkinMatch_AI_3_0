@@ -4,3 +4,5 @@ __pycache__/
 *.py[cod]
 .DS_Store
 .streamlit/secrets.toml
+data/skinmatch_v5.db
+data/uploads/
