@@ -9,7 +9,7 @@ def get_followups(session_state):
 def add_followup(session_state, record):
     rows = list(session_state.get("followups", []))
     rows.append(record)
-    rows.sort(key=lambda r: r.get("date", ""))
+    rows.sort(key=lambda row: row.get("date", ""))
     session_state["followups"] = rows
 
 
